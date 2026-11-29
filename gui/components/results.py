@@ -24,7 +24,7 @@ def render_results(detail: dict) -> None:
                 "Starting positions": starting_positions,
                 "Phrase token ranges": token_ranges,
             })
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     # --- Boolean match summary
     if detail["mode"] == "boolean_and":
@@ -36,6 +36,11 @@ def render_results(detail: dict) -> None:
             "Documents containing the first phrase but not the second: "
             f"{', '.join(ids) if ids else '(empty)'}"
         )
+
+    # --- Nothing matched (for example a word that is not in the dataset)
+    if not detail["results"]:
+        st.warning("No documents were found for this query.")
+        return
 
     # --- Query vector
     st.subheader("Query vector")
@@ -52,22 +57,18 @@ def render_results(detail: dict) -> None:
             for t in detail["query_terms"]
         ]
         st.dataframe(
-            pd.DataFrame(vector_rows), use_container_width=True, hide_index=True
+            pd.DataFrame(vector_rows), width="stretch", hide_index=True
         )
     else:
         st.caption("(no recognised query terms)")
 
     # --- Similarity table
     st.subheader("Matched documents and similarity")
-    if not detail["results"]:
-        st.warning("No matching documents.")
-        return
-
     sim_rows = [
         {"Matched document": r["doc_id"], "Similarity": round(r["score"], 4)}
         for r in detail["results"]
     ]
-    st.dataframe(pd.DataFrame(sim_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(sim_rows), width="stretch", hide_index=True)
 
     # --- Ranking line
     st.success(f"Ranking (highest similarity first): {detail['ranking_string']}")

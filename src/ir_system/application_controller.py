@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -146,11 +147,6 @@ class IRSystem:
                 seen.add(term)
                 unique_terms.append(term)
 
-        idf_lookup = {
-            row.term: row.idf
-            for row in self.df_idf_table.itertuples(index=False)
-        }
-
         vector = build_query_vector(
             positive_terms, self.weighted_tf, self.df_idf_table
         )
@@ -159,6 +155,11 @@ class IRSystem:
 
         query_terms: list[dict] = []
         for term in unique_terms:
+            # A word that is not in the dataset (for example "Ahmed") has no
+            # entry in the vector, so it is skipped instead of crashing.
+            if term not in vector.index:
+                continue
+
             tf = term_counts[term]
             weighted_tf_val = 1 + np.log10(tf) if tf > 0 else 0.0
             query_terms.append({
@@ -226,6 +227,47 @@ class IRSystem:
             "num_tokens": total_tokens,
             "document_ids": list(self.document_ids),
         }
+
+    # ----------------------------------------------------------------- export
+
+    def export_outputs(self, output_dir: Path) -> None:
+        """Save the index and every matrix into the output folder."""
+        folders = [
+            "positional_index",
+            "tf_matrix",
+            "df_idf",
+            "tfidf_matrix",
+            "normalized_matrix",
+            "query_results",
+        ]
+        for folder in folders:
+            (output_dir / folder).mkdir(parents=True, exist_ok=True)
+
+        index_path = output_dir / "positional_index" / "positional_index.json"
+        with open(index_path, "w", encoding="utf-8") as file:
+            json.dump(self.positional_index, file, indent=4)
+
+        self.raw_tf.round(4).to_csv(
+            output_dir / "tf_matrix" / "raw_tf.csv", index_label="term"
+        )
+        self.weighted_tf.round(4).to_csv(
+            output_dir / "tf_matrix" / "weighted_tf.csv", index_label="term"
+        )
+        self.df_idf_table.round(4).to_csv(
+            output_dir / "df_idf" / "df_idf.csv", index=False
+        )
+        self.tfidf_matrix.round(4).to_csv(
+            output_dir / "tfidf_matrix" / "tfidf_matrix.csv", index_label="term"
+        )
+        self.vector_lengths.round(4).to_csv(
+            output_dir / "tfidf_matrix" / "vector_lengths.csv",
+            header=["vector_length"],
+            index_label="document",
+        )
+        self.normalized_matrix.round(4).to_csv(
+            output_dir / "normalized_matrix" / "normalized_matrix.csv",
+            index_label="term",
+        )
 
     # ------------------------------------------------------------------ tear
 

@@ -37,23 +37,23 @@ def render_positional_index(positional_index: dict) -> None:
             "Occurrences": ", ".join(parts),
         })
 
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def render_tf_matrices(raw_tf: pd.DataFrame, weighted_tf: pd.DataFrame) -> None:
     st.subheader("Term Frequency — Raw")
     st.caption("TF(t, d) = number of occurrences of term t in document d.")
-    st.dataframe(raw_tf, use_container_width=True)
+    st.dataframe(raw_tf, width="stretch")
 
     st.subheader("Term Frequency — Weighted")
     st.caption("Weighted TF = 1 + log10(TF) when TF > 0, otherwise 0.")
-    st.dataframe(weighted_tf, use_container_width=True)
+    st.dataframe(weighted_tf, width="stretch")
 
 
 def render_df_idf_table(df_idf_table: pd.DataFrame) -> None:
     st.subheader("Document Frequency (DF) and Inverse Document Frequency (IDF)")
     st.caption("IDF(t) = log10(N / DF(t)) where N = number of documents = 10.")
-    st.dataframe(df_idf_table, use_container_width=True, hide_index=True)
+    st.dataframe(df_idf_table, width="stretch", hide_index=True)
 
 
 def render_tfidf_and_normalization(
@@ -63,13 +63,13 @@ def render_tfidf_and_normalization(
 ) -> None:
     st.subheader("TF-IDF Matrix")
     st.caption("TF-IDF(t, d) = Weighted TF(t, d) × IDF(t).")
-    st.dataframe(tfidf_matrix, use_container_width=True)
+    st.dataframe(tfidf_matrix, width="stretch")
 
     st.subheader("Document Vector Lengths")
     st.caption("Euclidean (L2) length of every TF-IDF document vector.")
     st.dataframe(
         vector_lengths.to_frame("vector_length"),
-        use_container_width=True,
+        width="stretch",
     )
 
     st.subheader("Normalized TF-IDF Matrix")
@@ -77,4 +77,4 @@ def render_tfidf_and_normalization(
         "Each document vector divided by its length, so every column "
         "has L2 length 1 (or 0 for empty documents)."
     )
-    st.dataframe(normalized_matrix, use_container_width=True)
+    st.dataframe(normalized_matrix, width="stretch")

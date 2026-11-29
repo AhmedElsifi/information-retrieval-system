@@ -13,7 +13,7 @@ ASSIGNED_QUERIES = [
 
 def render_search_box() -> tuple[str | None, bool]:
     """Return (query_text, submitted). query is None if nothing to run."""
-    st.subheader("Assigned queries (from project spec)")
+    st.subheader("Assigned queries")
 
     quick_query: str | None = None
     cols = st.columns(2)
@@ -22,7 +22,7 @@ def render_search_box() -> tuple[str | None, bool]:
             if st.button(
                 f"{label}:  {query_text}",
                 key=f"quick_query_{i}",
-                use_container_width=True,
+                width="stretch",
             ):
                 quick_query = query_text
 

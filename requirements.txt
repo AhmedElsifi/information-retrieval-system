@@ -1,5 +1,5 @@
 numpy
-pandas
-streamlit
+pandas>=2.1
+streamlit>=1.50
 pyspark
 pytest

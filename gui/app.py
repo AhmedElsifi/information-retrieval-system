@@ -23,7 +23,7 @@ from gui.components.statistics import (
 
 @st.cache_resource(show_spinner="Building index...")
 def get_ir_system() -> IRSystem:
-    system = IRSystem(Path("dataset"))
+    system = IRSystem(PROJECT_ROOT / "dataset")
     system.initialize()
     return system
 
@@ -31,7 +31,7 @@ def get_ir_system() -> IRSystem:
 def main() -> None:
     st.set_page_config(page_title="Information Retrieval System", layout="wide")
     st.title("Information Retrieval System")
-    st.caption("Healthcare dataset — documents d1 through d10")
+    st.caption("Healthcare dataset")
 
     system = get_ir_system()
 

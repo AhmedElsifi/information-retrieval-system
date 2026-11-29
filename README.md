@@ -1,27 +1,26 @@
 # Information Retrieval System
 
-A Python-based Information Retrieval (IR) system developed as an academic project. The system aims to retrieve and rank relevant documents based on user queries using classical Information Retrieval techniques.
+A Python-based Information Retrieval (IR) system developed as an academic project. The system retrieves and ranks relevant documents based on user queries using classical Information Retrieval techniques.
 
 ## Overview
 
-This project implements the core components of an Information Retrieval system, starting from document processing and indexing to document ranking and retrieval.
+This project implements the core components of an Information Retrieval system, from document processing and indexing to document ranking and retrieval.
 
 It also provides an interactive graphical interface built with **Streamlit**, allowing users to submit queries and explore retrieved documents.
 
 ## Features
 
-The system is designed to include:
-
 - **Document Loading:** Load and process the document collection.
-- **Positional Indexing:** Build a positional inverted index to store term occurrences and their positions within documents.
-- **Term Frequency (TF):** Calculate term frequencies across documents.
+- **Positional Indexing:** Build a positional inverted index (with Apache Spark) that stores term occurrences and their positions within documents.
+- **Term Frequency (TF):** Calculate raw and weighted term frequencies across documents.
 - **Document Statistics:** Calculate document frequency (DF) and inverse document frequency (IDF).
 - **TF-IDF Weighting:** Calculate TF-IDF weights for terms in documents.
 - **Document Normalization:** Normalize document vectors.
-- **Query Processing:** Process and prepare user queries for retrieval.
+- **Query Processing:** Phrase queries, Boolean AND, Boolean AND NOT and free-text queries.
 - **Similarity Calculation:** Measure query-document similarity using cosine similarity.
-- **Document Ranking:** Rank retrieved documents according to their relevance scores.
-- **Graphical User Interface:** Provide an interactive search experience using Streamlit.
+- **Document Ranking:** Rank retrieved documents according to their similarity scores.
+- **Graceful handling of unknown words:** a query that matches nothing (for example a word that is not in the dataset) shows "No documents were found" instead of an error.
+- **Graphical User Interface:** Interactive search experience using Streamlit.
 
 ## Project Structure
 
@@ -29,7 +28,7 @@ The system is designed to include:
 IR-Project/
 │
 ├── dataset/
-│   └── .gitkeep
+│   └── d1.txt ... d10.txt
 │
 ├── src/
 │   └── ir_system/
@@ -65,33 +64,29 @@ IR-Project/
 │
 ├── output/
 │   ├── positional_index/
-│   │   └── .gitkeep
 │   ├── tf_matrix/
-│   │   └── .gitkeep
 │   ├── df_idf/
-│   │   └── .gitkeep
 │   ├── tfidf_matrix/
-│   │   └── .gitkeep
 │   ├── normalized_matrix/
-│   │   └── .gitkeep
 │   └── query_results/
-│       └── .gitkeep
 │
 ├── tests/
 │   ├── __init__.py
 │   ├── test_indexing.py
 │   ├── test_weighting.py
-│   └── test_retrieval.py
+│   ├── test_normalization.py
+│   ├── test_retrieval.py
+│   └── test_application.py
 │
 ├── main.py
 ├── requirements.txt
-├── .gitignore
 └── README.md
 ```
 
 ## Technologies
 
 - **Python** – Core implementation.
+- **Apache Spark (PySpark)** – Positional index construction. Requires Java. If Spark cannot start, the system automatically builds the same index in plain Python.
 - **NumPy** – Numerical computations.
 - **Pandas** – Data processing and matrix representation.
 - **Streamlit** – Graphical user interface.
@@ -132,17 +127,38 @@ pip install -r requirements.txt
 
 ## Running the Application
 
-Launch the Streamlit interface from the project root:
+### Streamlit interface
+
+Launch the interface from the project root:
 
 ```bash
 streamlit run gui/app.py
 ```
 
-The application will open in your default browser.
+The application opens in your default browser.
+
+### Command line
+
+```bash
+python main.py
+```
+
+This runs the four assigned queries, prints every table, and saves the positional index, TF, DF/IDF, TF-IDF, vector lengths, normalized matrix and query results into the `output/` folder.
+
+## Query Syntax
+
+| Query type | Example |
+|---|---|
+| Phrase | `"patient care"` |
+| Boolean AND | `"patient care" AND "medical research"` |
+| Boolean AND NOT | `"patient care" AND NOT "medical research"` |
+| Free text | `patient monitoring` |
+
+Words that do not exist in the dataset return "No documents were found for this query."
 
 ## Testing
 
-Run the test suite using:
+Run the test suite from the project root:
 
 ```bash
 pytest
@@ -151,8 +167,6 @@ pytest
 ## Project Scope
 
 This project focuses on implementing and understanding fundamental Information Retrieval concepts, including indexing, term weighting, vector space representation, similarity measurement, and ranked retrieval.
-
-The implementation is intended to demonstrate how these components work together to form a basic document retrieval system.
 
 ## Contributors
 
