@@ -5,7 +5,6 @@ from pathlib import Path
 
 import streamlit as st
 
-# Ensure project root is importable when running `streamlit run gui/app.py`
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -13,7 +12,13 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.ir_system.application_controller import IRSystem
 from gui.components.search import render_search_box
 from gui.components.results import render_results
-from gui.components.statistics import render_statistics
+from gui.components.statistics import (
+    render_df_idf_table,
+    render_positional_index,
+    render_system_stats,
+    render_tf_matrices,
+    render_tfidf_and_normalization,
+)
 
 
 @st.cache_resource(show_spinner="Building index...")
@@ -26,28 +31,53 @@ def get_ir_system() -> IRSystem:
 def main() -> None:
     st.set_page_config(page_title="Information Retrieval System", layout="wide")
     st.title("Information Retrieval System")
+    st.caption("Healthcare dataset — documents d1 through d10")
 
     system = get_ir_system()
 
-    tab_search, tab_stats = st.tabs(["Search", "Statistics"])
+    (
+        tab_search,
+        tab_index,
+        tab_tf,
+        tab_dfidf,
+        tab_tfidf,
+    ) = st.tabs([
+        "Search & Results",
+        "Positional Index",
+        "Term Frequency",
+        "DF / IDF",
+        "TF-IDF & Normalization",
+    ])
 
     with tab_search:
-        query, mode, clicked = render_search_box()
+        query, submitted = render_search_box()
 
-        if clicked and query.strip():
+        if submitted and query:
             with st.spinner("Searching..."):
-                results = system.search(query, mode if mode != "auto" else "auto")
-            st.session_state["results"] = results
+                st.session_state["detail"] = system.search_detailed(query)
             st.session_state["last_query"] = query
 
-        if "results" in st.session_state:
-            st.markdown(
-                f"**Last query:** `{st.session_state.get('last_query', '')}`"
-            )
-            render_results(st.session_state["results"])
+        if "detail" in st.session_state:
+            st.markdown(f"**Last query:** `{st.session_state['last_query']}`")
+            render_results(st.session_state["detail"])
 
-    with tab_stats:
-        render_statistics(system.get_statistics(), system.df_idf_table)
+    with tab_index:
+        render_system_stats(system.get_statistics())
+        st.divider()
+        render_positional_index(system.positional_index)
+
+    with tab_tf:
+        render_tf_matrices(system.raw_tf, system.weighted_tf)
+
+    with tab_dfidf:
+        render_df_idf_table(system.df_idf_table)
+
+    with tab_tfidf:
+        render_tfidf_and_normalization(
+            system.tfidf_matrix,
+            system.vector_lengths,
+            system.normalized_matrix,
+        )
 
 
 if __name__ == "__main__":

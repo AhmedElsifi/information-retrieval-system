@@ -37,36 +37,61 @@ def boolean_and_not(
     return positive - negative
 
 
+def phrase_match_details(
+    positional_index: dict,
+    terms: list[str],
+) -> dict[str, list[tuple[int, int]]]:
+    """Return {doc_id: [(start, end), ...]} for consecutive phrase matches."""
+    if not terms:
+        return {}
+
+    first_docs = positional_index.get(terms[0], {})
+    span = len(terms)
+
+    if span == 1:
+        return {
+            doc_id: [(p, p) for p in positions]
+            for doc_id, positions in first_docs.items()
+        }
+
+    result: dict[str, list[tuple[int, int]]] = {}
+    for doc_id, first_positions in first_docs.items():
+        ranges: list[tuple[int, int]] = []
+        for start in first_positions:
+            ok = True
+            for offset in range(1, span):
+                term_positions = (
+                    positional_index.get(terms[offset], {})
+                    .get(doc_id, [])
+                )
+                if (start + offset) not in term_positions:
+                    ok = False
+                    break
+            if ok:
+                ranges.append((start, start + span - 1))
+        if ranges:
+            result[doc_id] = ranges
+
+    return result
+
+
 def phrase_match(positional_index: dict, terms: list[str]) -> set[str]:
+    return set(phrase_match_details(positional_index, terms).keys())
+
+
+def match_clause(positional_index: dict, clause: dict) -> set[str]:
+    """Match a single parsed clause — phrase or bag-of-words."""
+    terms = clause["terms"]
     if not terms:
         return set()
 
-    first_term = terms[0]
-    first_docs = positional_index.get(first_term, {})
+    if clause.get("is_phrase"):
+        return phrase_match(positional_index, terms)
 
     if len(terms) == 1:
-        return set(first_docs.keys())
+        return set(positional_index.get(terms[0], {}).keys())
 
-    matches: set[str] = set()
-
-    for doc_id in first_docs.keys():
-        first_positions = first_docs[doc_id]
-
-        for start_position in first_positions:
-            consecutive = True
-            for offset in range(1, len(terms)):
-                term = terms[offset]
-                term_docs = positional_index.get(term, {})
-                term_positions = term_docs.get(doc_id, [])
-                term_positions_set = set(term_positions)
-                if (start_position + offset) not in term_positions_set:
-                    consecutive = False
-                    break
-            if consecutive:
-                matches.add(doc_id)
-                break
-
-    return matches
+    return boolean_and(positional_index, terms)
 
 
 def build_query_vector(

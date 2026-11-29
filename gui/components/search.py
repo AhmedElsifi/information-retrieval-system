@@ -3,37 +3,41 @@ from __future__ import annotations
 import streamlit as st
 
 
-def render_search_box() -> tuple[str, str, bool]:
-    """Render search input + mode selector + submit button.
+ASSIGNED_QUERIES = [
+    ("Phrase", '"patient care"'),
+    ("Phrase", '"medical research"'),
+    ("Boolean AND", '"patient care" AND "medical research"'),
+    ("Boolean AND NOT", '"patient care" AND NOT "medical research"'),
+]
 
-    Returns (query, mode, search_clicked).
-    """
-    st.subheader("Search")
 
-    query = st.text_input(
-        "Enter your query",
-        placeholder='Examples:  "patient care"   patient AND care   patient AND NOT care',
+def render_search_box() -> tuple[str | None, bool]:
+    """Return (query_text, submitted). query is None if nothing to run."""
+    st.subheader("Assigned queries (from project spec)")
+
+    quick_query: str | None = None
+    cols = st.columns(2)
+    for i, (label, query_text) in enumerate(ASSIGNED_QUERIES):
+        with cols[i % 2]:
+            if st.button(
+                f"{label}:  {query_text}",
+                key=f"quick_query_{i}",
+                use_container_width=True,
+            ):
+                quick_query = query_text
+
+    st.divider()
+    st.subheader("Custom query")
+    custom_query = st.text_input(
+        "Enter a query",
+        placeholder='e.g. "patient care"   patient AND medical   patient AND NOT care',
     )
+    custom_submitted = st.button("Search", type="primary")
 
-    mode = st.selectbox(
-        "Query mode",
-        options=[
-            "auto",
-            "free",
-            "phrase",
-            "boolean_and",
-            "boolean_and_not",
-        ],
-        index=0,
-        help=(
-            "auto: detect from query syntax\n"
-            "free: vector space similarity\n"
-            "phrase: exact consecutive term match (use quotes or select this mode)\n"
-            "boolean_and: all terms must be present\n"
-            "boolean_and_not: positive terms minus negative terms"
-        ),
-    )
+    if quick_query is not None:
+        return quick_query, True
 
-    search_clicked = st.button("Search", type="primary")
+    if custom_submitted and custom_query.strip():
+        return custom_query.strip(), True
 
-    return query, mode, search_clicked
+    return None, False

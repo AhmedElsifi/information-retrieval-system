@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .indexing.document_loader import process_dataset
+import numpy as np
+
+from .indexing.document_loader import natural_doc_id_key, process_dataset
 from .indexing.positional_index import build_positional_index
 from .weighting.document_statistics import (
     calculate_df,
@@ -19,25 +21,16 @@ from .weighting.term_frequency import (
 from .weighting.tfidf import calculate_tfidf, calculate_vector_lengths
 
 from .retrieval.query_processor import process_query
-from .retrieval.ranking import rank_documents
 from .retrieval.similarity import (
-    boolean_and,
-    boolean_and_not,
     build_query_vector,
     cosine_similarity,
-    phrase_match,
+    match_clause,
+    phrase_match_details,
 )
 
 
 class IRSystem:
-    """End-to-end Information Retrieval system.
-
-    Usage:
-        system = IRSystem(Path("dataset"))
-        system.initialize()
-        results = system.search("patient care")
-        system.shutdown()
-    """
+    """End-to-end Information Retrieval system."""
 
     def __init__(self, dataset_dir: Path):
         self.dataset_dir = dataset_dir
@@ -48,6 +41,7 @@ class IRSystem:
         self.raw_tf = None
         self.weighted_tf = None
         self.tfidf_matrix = None
+        self.vector_lengths = None
         self.normalized_matrix = None
         self.spark_context = None
 
@@ -72,8 +66,10 @@ class IRSystem:
 
         self.tfidf_matrix = calculate_tfidf(self.weighted_tf, self.df_idf_table)
 
-        vector_lengths = calculate_vector_lengths(self.tfidf_matrix)
-        self.normalized_matrix = normalize_matrix(self.tfidf_matrix, vector_lengths)
+        self.vector_lengths = calculate_vector_lengths(self.tfidf_matrix)
+        self.normalized_matrix = normalize_matrix(
+            self.tfidf_matrix, self.vector_lengths
+        )
 
     # ------------------------------------------------------------------ query
 
@@ -84,48 +80,137 @@ class IRSystem:
     def search(self, query_text: str, mode: str = "auto") -> list[dict]:
         query = process_query(query_text, mode)
 
-        scores: dict[str, float] = {}
+        positive_terms: list[str] = []
+        for clause in query["positive_clauses"]:
+            for term in clause["terms"]:
+                positive_terms.append(term)
+
+        query_vector = build_query_vector(
+            positive_terms, self.weighted_tf, self.df_idf_table
+        )
+        all_scores = cosine_similarity(query_vector, self.normalized_matrix)
+
+        if query["mode"] == "free":
+            ranked = [
+                (doc_id, score)
+                for doc_id, score in all_scores.items()
+                if score > 0
+            ]
+        else:
+            matched: set[str] | None = None
+            for clause in query["positive_clauses"]:
+                clause_docs = match_clause(self.positional_index, clause)
+                if matched is None:
+                    matched = clause_docs
+                else:
+                    matched = matched & clause_docs
+
+            if matched is None:
+                matched = set()
+
+            for clause in query["negative_clauses"]:
+                matched = matched - match_clause(self.positional_index, clause)
+
+            ranked = [(doc_id, all_scores.get(doc_id, 0.0)) for doc_id in matched]
+
+        # Descending by score, natural order on doc ID for stable ties
+        ranked.sort(key=lambda pair: (-pair[1], natural_doc_id_key(pair[0])))
+
+        return [
+            {
+                "doc_id": doc_id,
+                "score": float(score),
+                "text": self.get_document_text(doc_id),
+            }
+            for doc_id, score in ranked
+        ]
+
+    def search_detailed(self, query_text: str, mode: str = "auto") -> dict:
+        """Return every intermediate the reference document displays."""
+        query = process_query(query_text, mode)
+
+        positive_terms: list[str] = []
+        for clause in query["positive_clauses"]:
+            for term in clause["terms"]:
+                positive_terms.append(term)
+
+        # --- Query vector details (unique terms, first-appearance order)
+        term_counts: dict[str, int] = {}
+        for term in positive_terms:
+            term_counts[term] = term_counts.get(term, 0) + 1
+
+        seen: set[str] = set()
+        unique_terms: list[str] = []
+        for term in positive_terms:
+            if term not in seen:
+                seen.add(term)
+                unique_terms.append(term)
+
+        idf_lookup = {
+            row.term: row.idf
+            for row in self.df_idf_table.itertuples(index=False)
+        }
+
+        vector = build_query_vector(
+            positive_terms, self.weighted_tf, self.df_idf_table
+        )
+        length = float(np.sqrt((vector ** 2).sum()))
+        normalized = vector / length if length > 0 else vector
+
+        query_terms: list[dict] = []
+        for term in unique_terms:
+            tf = term_counts[term]
+            weighted_tf_val = 1 + np.log10(tf) if tf > 0 else 0.0
+            query_terms.append({
+                "term": term,
+                "weighted_tf": weighted_tf_val,
+                "tfidf": float(vector[term]),
+                "normalized_weight": float(normalized[term]),
+            })
+
+        # --- Mode-specific match info
+        phrase_details = None
+        matched_doc_ids: list[str] | None = None
 
         if query["mode"] == "phrase":
-            matched_docs = phrase_match(self.positional_index, query["terms"])
-            for doc_id in matched_docs:
-                scores[doc_id] = 1.0
+            clause = query["positive_clauses"][0]
+            phrase_details = phrase_match_details(
+                self.positional_index, clause["terms"]
+            )
+            matched_doc_ids = sorted(
+                phrase_details.keys(), key=natural_doc_id_key
+            )
 
         elif query["mode"] == "boolean_and":
-            matched_docs = boolean_and(self.positional_index, query["terms"])
-            for doc_id in matched_docs:
-                scores[doc_id] = 1.0
+            matched: set[str] | None = None
+            for clause in query["positive_clauses"]:
+                clause_docs = match_clause(self.positional_index, clause)
+                matched = clause_docs if matched is None else matched & clause_docs
+            matched_doc_ids = sorted(matched or set(), key=natural_doc_id_key)
 
         elif query["mode"] == "boolean_and_not":
-            matched_docs = boolean_and_not(
-                self.positional_index,
-                query["positive_terms"],
-                query["negative_terms"],
-            )
-            for doc_id in matched_docs:
-                scores[doc_id] = 1.0
+            matched: set[str] | None = None
+            for clause in query["positive_clauses"]:
+                clause_docs = match_clause(self.positional_index, clause)
+                matched = clause_docs if matched is None else matched & clause_docs
+            matched = matched or set()
+            for clause in query["negative_clauses"]:
+                matched = matched - match_clause(self.positional_index, clause)
+            matched_doc_ids = sorted(matched, key=natural_doc_id_key)
 
-        else:  # free (vector similarity)
-            query_vector = build_query_vector(
-                query["terms"],
-                self.weighted_tf,
-                self.df_idf_table,
-            )
-            scores = cosine_similarity(query_vector, self.normalized_matrix)
+        # --- Ranked results (same ordering as `search`)
+        results = self.search(query_text, mode)
+        ranking_string = " > ".join(r["doc_id"] for r in results)
 
-        ranked = rank_documents(scores)
-
-        results = []
-        for doc_id, score in ranked:
-            results.append(
-                {
-                    "doc_id": doc_id,
-                    "score": float(score),
-                    "text": self.get_document_text(doc_id),
-                }
-            )
-
-        return results
+        return {
+            "mode": query["mode"],
+            "phrase_details": phrase_details,
+            "matched_doc_ids": matched_doc_ids,
+            "query_vector_length": length,
+            "query_terms": query_terms,
+            "results": results,
+            "ranking_string": ranking_string,
+        }
 
     # ------------------------------------------------------------- statistics
 

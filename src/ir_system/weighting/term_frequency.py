@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from ..indexing.document_loader import natural_doc_id_key
+
 
 def get_document_ids(positional_index: dict) -> list[str]:
     doc_ids = set()
@@ -11,7 +13,7 @@ def get_document_ids(positional_index: dict) -> list[str]:
         for doc_id in documents.keys():
             doc_ids.add(doc_id)
 
-    return sorted(doc_ids)
+    return sorted(doc_ids, key=natural_doc_id_key)
 
 
 def calculate_raw_tf(positional_index: dict, document_ids: list[str]) -> pd.DataFrame:

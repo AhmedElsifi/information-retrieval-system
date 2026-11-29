@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Any
 
 
-def natural_sort_key(path: Path) -> list:
-    """Sort d2.txt before d10.txt while remaining filename-independent."""
-    parts = re.split(r"(\d+)", path.name)
+def natural_doc_id_key(doc_id: str) -> list:
+    """Sort d2 before d10. Works on bare IDs like 'd2' and on filenames."""
+    parts = re.split(r"(\d+)", doc_id)
     key = []
 
     for part in parts:
@@ -17,6 +17,11 @@ def natural_sort_key(path: Path) -> list:
             key.append(part.lower())
 
     return key
+
+
+def natural_sort_key(path: Path) -> list:
+    """Sort d2.txt before d10.txt while remaining filename-independent."""
+    return natural_doc_id_key(path.name)
 
 
 def process_document(file_path: Path) -> list[dict[str, Any]]:

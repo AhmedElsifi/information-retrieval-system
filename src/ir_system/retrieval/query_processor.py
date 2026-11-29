@@ -10,70 +10,93 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
+def _parse_clause(text: str) -> dict:
+    """Parse a clause — either a quoted phrase or a bag of words."""
+    stripped = text.strip()
+    if stripped.startswith('"') and stripped.endswith('"') and len(stripped) >= 2:
+        inner = stripped[1:-1].strip()
+        return {"terms": tokenize(inner), "is_phrase": True}
+    return {"terms": tokenize(stripped), "is_phrase": False}
+
+
 def _parse_boolean_and_not(text: str) -> dict:
     match = re.search(r"\s+AND\s+NOT\s+", text, flags=re.IGNORECASE)
-    if match:
-        positive_text = text[: match.start()]
-        negative_text = text[match.end():]
-    else:
+    if not match:
         match = re.search(r"\s+NOT\s+", text, flags=re.IGNORECASE)
-        if match:
-            positive_text = text[: match.start()]
-            negative_text = text[match.end():]
-        else:
-            return {
-                "mode": "boolean_and_not",
-                "positive_terms": tokenize(text),
-                "negative_terms": [],
-            }
 
-    positive_terms = []
-    for token in tokenize(positive_text):
-        if token not in ("and", "not"):
-            positive_terms.append(token)
+    if not match:
+        return {
+            "mode": "boolean_and_not",
+            "positive_clauses": [],
+            "negative_clauses": [],
+            "positive_terms": [],
+            "negative_terms": [],
+        }
 
-    negative_terms = []
-    for token in tokenize(negative_text):
-        if token not in ("and", "not"):
-            negative_terms.append(token)
+    positive_text = text[: match.start()].strip()
+    negative_text = text[match.end():].strip()
+
+    positive_clause = _parse_clause(positive_text)
+    negative_clause = _parse_clause(negative_text)
 
     return {
         "mode": "boolean_and_not",
-        "positive_terms": positive_terms,
-        "negative_terms": negative_terms,
+        "positive_clauses": [positive_clause],
+        "negative_clauses": [negative_clause],
+        "positive_terms": positive_clause["terms"],
+        "negative_terms": negative_clause["terms"],
     }
 
 
 def _parse_boolean_and(text: str) -> dict:
     parts = re.split(r"\s+AND\s+", text, flags=re.IGNORECASE)
-    terms = []
+    clauses = [_parse_clause(p) for p in parts if p.strip()]
 
-    for part in parts:
-        for token in tokenize(part):
-            if token != "and":
-                terms.append(token)
+    flat_terms = []
+    for clause in clauses:
+        for term in clause["terms"]:
+            flat_terms.append(term)
 
-    return {"mode": "boolean_and", "terms": terms}
+    return {
+        "mode": "boolean_and",
+        "positive_clauses": clauses,
+        "negative_clauses": [],
+        "terms": flat_terms,
+    }
 
 
 def _parse_phrase(text: str) -> dict:
-    stripped = text.strip()
-    if stripped.startswith('"') and stripped.endswith('"') and len(stripped) >= 2:
-        stripped = stripped[1:-1]
-    return {"mode": "phrase", "terms": tokenize(stripped)}
+    clause = _parse_clause(text)
+    if not clause["is_phrase"]:
+        clause = {"terms": tokenize(text), "is_phrase": True}
+    return {
+        "mode": "phrase",
+        "positive_clauses": [clause],
+        "negative_clauses": [],
+        "terms": clause["terms"],
+    }
 
 
 def _parse_free(text: str) -> dict:
-    return {"mode": "free", "terms": tokenize(text)}
+    terms = tokenize(text)
+    return {
+        "mode": "free",
+        "positive_clauses": [{"terms": terms, "is_phrase": False}],
+        "negative_clauses": [],
+        "terms": terms,
+    }
 
 
 def process_query(query_text: str, mode: str = "auto") -> dict:
     """Parse a user query into a structured form.
 
-    Returns a dict with keys:
+    Returns:
         - "mode": one of "phrase", "boolean_and", "boolean_and_not", "free"
-        - "terms" (for phrase/boolean_and/free) or
-          "positive_terms" + "negative_terms" (for boolean_and_not)
+        - "positive_clauses": list of {"terms": [...], "is_phrase": bool}
+        - "negative_clauses": list of {"terms": [...], "is_phrase": bool}
+        - Backward-compatible flat fields:
+            "terms" (phrase/free/boolean_and)
+            "positive_terms" + "negative_terms" (boolean_and_not)
     """
     text = query_text.strip()
 
