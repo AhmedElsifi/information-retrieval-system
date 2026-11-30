@@ -30,16 +30,16 @@ def get_document_ids(positional_index: dict, dataset_dir: Path | None = None) ->
 # ======================================================================
 # def get_document_ids(positional_index: dict, dataset_dir: Path | None = None) -> list[str]:
 #     doc_ids = set()
-#
+
 #     for documents in positional_index.values():
 #         for doc_id in documents.keys():
 #             doc_ids.add(doc_id)
-#
+
 #     if dataset_dir is not None:
 #         for file in dataset_dir.glob("*.txt"):
 #             if file.is_file():
 #                 doc_ids.add(file.stem)
-#
+
 #     return sorted(doc_ids, key=natural_doc_id_key)
 
 

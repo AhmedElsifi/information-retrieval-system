@@ -70,14 +70,6 @@ IR-Project/
 │   ├── normalized_matrix/
 │   └── query_results/
 │
-├── tests/
-│   ├── __init__.py
-│   ├── test_indexing.py
-│   ├── test_weighting.py
-│   ├── test_normalization.py
-│   ├── test_retrieval.py
-│   └── test_application.py
-│
 ├── main.py
 ├── requirements.txt
 └── README.md
@@ -90,7 +82,6 @@ IR-Project/
 - **NumPy** – Numerical computations.
 - **Pandas** – Data processing and matrix representation.
 - **Streamlit** – Graphical user interface.
-- **Pytest** – Unit testing.
 
 ## Installation
 
@@ -155,14 +146,6 @@ This runs the four assigned queries, prints every table, and saves the positiona
 | Free text | `patient monitoring` |
 
 Words that do not exist in the dataset return "No documents were found for this query."
-
-## Testing
-
-Run the test suite from the project root:
-
-```bash
-pytest
-```
 
 ## Project Scope
 

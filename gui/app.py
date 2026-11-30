@@ -10,7 +10,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.ir_system.application_controller import IRSystem
-from gui.components.search import render_search_box
+from gui.components.search import mode_label, render_search_box
 from gui.components.results import render_results
 from gui.components.statistics import (
     render_df_idf_table,
@@ -50,15 +50,19 @@ def main() -> None:
     ])
 
     with tab_search:
-        query, submitted = render_search_box()
+        query, mode, submitted = render_search_box(show_assigned=True)
 
         if submitted and query:
             with st.spinner("Searching..."):
-                st.session_state["detail"] = system.search_detailed(query)
+                st.session_state["detail"] = system.search_detailed(query, mode)
             st.session_state["last_query"] = query
+            st.session_state["last_mode"] = mode
 
         if "detail" in st.session_state:
-            st.markdown(f"**Last query:** `{st.session_state['last_query']}`")
+            st.markdown(
+                f"**Last query:** `{st.session_state['last_query']}`  "
+                f"(mode: {mode_label(st.session_state['last_mode'])})"
+            )
             render_results(st.session_state["detail"])
 
     with tab_index:
