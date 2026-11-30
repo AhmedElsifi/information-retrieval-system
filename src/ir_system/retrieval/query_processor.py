@@ -18,12 +18,28 @@ def _parse_clause(text: str) -> dict:
     return {"terms": tokenize(stripped), "is_phrase": False}
 
 
-def _parse_boolean_and_not(text: str) -> dict:
-    match = re.search(r"\s+AND\s+NOT\s+", text, flags=re.IGNORECASE)
-    if not match:
-        match = re.search(r"\s+NOT\s+", text, flags=re.IGNORECASE)
+def _split_and(text: str) -> list[str]:
+    """Split a piece of text on AND and drop empty parts."""
+    pieces = []
+    for piece in re.split(r"\s+AND\s+", text.strip(), flags=re.IGNORECASE):
+        if piece.strip():
+            pieces.append(piece.strip())
+    return pieces
 
-    if not match:
+
+def _parse_boolean_and_not(text: str) -> dict:
+    """Parse queries such as:
+
+        A AND NOT B
+        A AND B AND NOT C
+        A AND NOT B AND NOT C
+        A AND NOT B AND C      (C is a positive condition again)
+    """
+    parts = re.split(r"\s+AND\s+NOT\s+", text.strip(), flags=re.IGNORECASE)
+    if len(parts) == 1:
+        parts = re.split(r"\s+NOT\s+", text.strip(), flags=re.IGNORECASE)
+
+    if len(parts) == 1:
         return {
             "mode": "boolean_and_not",
             "positive_clauses": [],
@@ -32,18 +48,43 @@ def _parse_boolean_and_not(text: str) -> dict:
             "negative_terms": [],
         }
 
-    positive_text = text[: match.start()].strip()
-    negative_text = text[match.end():].strip()
+    # Everything before the first "AND NOT" is positive (split on AND).
+    positive_texts = _split_and(parts[0])
+    negative_texts = []
 
-    positive_clause = _parse_clause(positive_text)
-    negative_clause = _parse_clause(negative_text)
+    # Text after an "AND NOT": the first piece is excluded, and any later
+    # piece that follows a plain AND is a positive condition again.
+    for part in parts[1:]:
+        pieces = _split_and(part)
+        if pieces:
+            negative_texts.append(pieces[0])
+            for extra in pieces[1:]:
+                positive_texts.append(extra)
+
+    positive_clauses = []
+    for piece in positive_texts:
+        positive_clauses.append(_parse_clause(piece))
+
+    negative_clauses = []
+    for piece in negative_texts:
+        negative_clauses.append(_parse_clause(piece))
+
+    positive_terms = []
+    for clause in positive_clauses:
+        for term in clause["terms"]:
+            positive_terms.append(term)
+
+    negative_terms = []
+    for clause in negative_clauses:
+        for term in clause["terms"]:
+            negative_terms.append(term)
 
     return {
         "mode": "boolean_and_not",
-        "positive_clauses": [positive_clause],
-        "negative_clauses": [negative_clause],
-        "positive_terms": positive_clause["terms"],
-        "negative_terms": negative_clause["terms"],
+        "positive_clauses": positive_clauses,
+        "negative_clauses": negative_clauses,
+        "positive_terms": positive_terms,
+        "negative_terms": negative_terms,
     }
 
 
