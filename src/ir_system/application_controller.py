@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from .indexing.document_loader import natural_doc_id_key, process_dataset
-from .indexing.positional_index import build_positional_index
+from .indexing.positional_index import build_positional_index_with_info
 from .weighting.document_statistics import (
     calculate_df,
     calculate_idf,
@@ -22,6 +22,7 @@ from .weighting.term_frequency import (
 from .weighting.tfidf import calculate_tfidf, calculate_vector_lengths
 
 from .retrieval.query_processor import process_query
+from .retrieval.ranking import rank_documents
 from .retrieval.similarity import (
     build_query_vector,
     cosine_similarity,
@@ -34,9 +35,10 @@ class IRSystem:
     """End-to-end Information Retrieval system."""
 
     def __init__(self, dataset_dir: Path):
-        self.dataset_dir = dataset_dir
+        self.dataset_dir = Path(dataset_dir)
 
         self.positional_index = None
+        self.index_engine = None
         self.document_ids = None
         self.df_idf_table = None
         self.raw_tf = None
@@ -53,9 +55,14 @@ class IRSystem:
         if not records:
             raise ValueError("No documents found in dataset")
 
-        self.positional_index = build_positional_index(records, self.spark_context)
+        index, engine, context = build_positional_index_with_info(
+            records, self.spark_context
+        )
+        self.positional_index = index
+        self.index_engine = engine
+        self.spark_context = context
 
-        self.document_ids = get_document_ids(self.positional_index)
+        self.document_ids = get_document_ids(self.positional_index, self.dataset_dir)
 
         total_documents = count_documents(self.dataset_dir)
         df = calculate_df(self.positional_index)
@@ -78,62 +85,72 @@ class IRSystem:
         path = self.dataset_dir / f"{doc_id}.txt"
         return path.read_text(encoding="utf-8-sig").strip()
 
+    def _positive_terms(self, query: dict) -> list[str]:
+        terms: list[str] = []
+        for clause in query["positive_clauses"]:
+            for term in clause["terms"]:
+                terms.append(term)
+        return terms
+
+    def _matching_documents(self, query: dict) -> set[str] | None:
+        """Documents allowed by the phrase / Boolean filter.
+
+        Returns None for a free-text query (no filter).
+        """
+        if query["mode"] == "free":
+            return None
+
+        matched: set[str] | None = None
+        for clause in query["positive_clauses"]:
+            clause_docs = match_clause(self.positional_index, clause)
+            if matched is None:
+                matched = clause_docs
+            else:
+                matched = matched & clause_docs
+
+        if matched is None:
+            matched = set()
+
+        for clause in query["negative_clauses"]:
+            matched = matched - match_clause(self.positional_index, clause)
+
+        return matched
+
     def search(self, query_text: str, mode: str = "auto") -> list[dict]:
         query = process_query(query_text, mode)
 
-        positive_terms: list[str] = []
-        for clause in query["positive_clauses"]:
-            for term in clause["terms"]:
-                positive_terms.append(term)
-
+        positive_terms = self._positive_terms(query)
         query_vector = build_query_vector(
             positive_terms, self.weighted_tf, self.df_idf_table
         )
         all_scores = cosine_similarity(query_vector, self.normalized_matrix)
 
-        if query["mode"] == "free":
-            ranked = [
-                (doc_id, score)
-                for doc_id, score in all_scores.items()
-                if score > 0
-            ]
+        allowed = self._matching_documents(query)
+
+        if allowed is None:
+            ranked = rank_documents(all_scores)
         else:
-            matched: set[str] | None = None
-            for clause in query["positive_clauses"]:
-                clause_docs = match_clause(self.positional_index, clause)
-                if matched is None:
-                    matched = clause_docs
-                else:
-                    matched = matched & clause_docs
+            scores: dict[str, float] = {}
+            for doc_id in allowed:
+                scores[doc_id] = all_scores.get(doc_id, 0.0)
+            ranked = rank_documents(scores, keep_zero_scores=True)
 
-            if matched is None:
-                matched = set()
-
-            for clause in query["negative_clauses"]:
-                matched = matched - match_clause(self.positional_index, clause)
-
-            ranked = [(doc_id, all_scores.get(doc_id, 0.0)) for doc_id in matched]
-
-        # Descending by score, natural order on doc ID for stable ties
-        ranked.sort(key=lambda pair: (-pair[1], natural_doc_id_key(pair[0])))
-
-        return [
-            {
-                "doc_id": doc_id,
-                "score": float(score),
-                "text": self.get_document_text(doc_id),
-            }
-            for doc_id, score in ranked
-        ]
+        results = []
+        for doc_id, score in ranked:
+            results.append(
+                {
+                    "doc_id": doc_id,
+                    "score": float(score),
+                    "text": self.get_document_text(doc_id),
+                }
+            )
+        return results
 
     def search_detailed(self, query_text: str, mode: str = "auto") -> dict:
-        """Return every intermediate the reference document displays."""
+        """Return every intermediate value that the results page displays."""
         query = process_query(query_text, mode)
 
-        positive_terms: list[str] = []
-        for clause in query["positive_clauses"]:
-            for term in clause["terms"]:
-                positive_terms.append(term)
+        positive_terms = self._positive_terms(query)
 
         # --- Query vector details (unique terms, first-appearance order)
         term_counts: dict[str, int] = {}
@@ -155,8 +172,8 @@ class IRSystem:
 
         query_terms: list[dict] = []
         for term in unique_terms:
-            # A word that is not in the dataset (for example "Ahmed") has no
-            # entry in the vector, so it is skipped instead of crashing.
+            # A word that is not in the dataset has no entry in the vector,
+            # so it is skipped instead of crashing.
             if term not in vector.index:
                 continue
 
@@ -171,35 +188,31 @@ class IRSystem:
 
         # --- Mode-specific match info
         phrase_details = None
-        matched_doc_ids: list[str] | None = None
-
         if query["mode"] == "phrase":
             clause = query["positive_clauses"][0]
             phrase_details = phrase_match_details(
                 self.positional_index, clause["terms"]
             )
-            matched_doc_ids = sorted(
-                phrase_details.keys(), key=natural_doc_id_key
+
+        allowed = self._matching_documents(query)
+        matched_doc_ids: list[str] | None = None
+        if allowed is not None:
+            matched_doc_ids = sorted(allowed, key=natural_doc_id_key)
+
+        # --- Hint when the query does not fit the selected mode
+        warning = None
+        if query["mode"] == "boolean_and_not" and not query["negative_clauses"]:
+            warning = (
+                'An AND NOT query needs two parts, for example: '
+                '"patient care" AND NOT "medical research".'
+            )
+        elif query["mode"] == "boolean_and" and len(query["positive_clauses"]) < 2:
+            warning = (
+                'A Boolean AND query needs two parts, for example: '
+                '"patient care" AND "medical research".'
             )
 
-        elif query["mode"] == "boolean_and":
-            matched: set[str] | None = None
-            for clause in query["positive_clauses"]:
-                clause_docs = match_clause(self.positional_index, clause)
-                matched = clause_docs if matched is None else matched & clause_docs
-            matched_doc_ids = sorted(matched or set(), key=natural_doc_id_key)
-
-        elif query["mode"] == "boolean_and_not":
-            matched: set[str] | None = None
-            for clause in query["positive_clauses"]:
-                clause_docs = match_clause(self.positional_index, clause)
-                matched = clause_docs if matched is None else matched & clause_docs
-            matched = matched or set()
-            for clause in query["negative_clauses"]:
-                matched = matched - match_clause(self.positional_index, clause)
-            matched_doc_ids = sorted(matched, key=natural_doc_id_key)
-
-        # --- Ranked results (same ordering as `search`)
+        # --- Ranked results
         results = self.search(query_text, mode)
         ranking_string = " > ".join(r["doc_id"] for r in results)
 
@@ -211,6 +224,7 @@ class IRSystem:
             "query_terms": query_terms,
             "results": results,
             "ranking_string": ranking_string,
+            "warning": warning,
         }
 
     # ------------------------------------------------------------- statistics
@@ -226,6 +240,7 @@ class IRSystem:
             "num_terms": len(self.positional_index),
             "num_tokens": total_tokens,
             "document_ids": list(self.document_ids),
+            "index_engine": self.index_engine,
         }
 
     # ----------------------------------------------------------------- export

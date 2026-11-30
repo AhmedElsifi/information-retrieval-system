@@ -13,6 +13,12 @@ def render_system_stats(stats: dict) -> None:
     col2.metric("Unique terms", stats["num_terms"])
     col3.metric("Total tokens", stats["num_tokens"])
 
+    engine = stats.get("index_engine", "")
+    if engine.startswith("Apache Spark"):
+        st.success(f"Positional index built with: {engine}")
+    else:
+        st.warning(f"Positional index built with: {engine}")
+
     with st.expander("Document IDs"):
         st.write(stats["document_ids"])
 
@@ -41,18 +47,18 @@ def render_positional_index(positional_index: dict) -> None:
 
 
 def render_tf_matrices(raw_tf: pd.DataFrame, weighted_tf: pd.DataFrame) -> None:
-    st.subheader("Term Frequency — Raw")
+    st.subheader("Term Frequency: Raw")
     st.caption("TF(t, d) = number of occurrences of term t in document d.")
     st.dataframe(raw_tf, width="stretch")
 
-    st.subheader("Term Frequency — Weighted")
+    st.subheader("Term Frequency: Weighted")
     st.caption("Weighted TF = 1 + log10(TF) when TF > 0, otherwise 0.")
     st.dataframe(weighted_tf, width="stretch")
 
 
 def render_df_idf_table(df_idf_table: pd.DataFrame) -> None:
     st.subheader("Document Frequency (DF) and Inverse Document Frequency (IDF)")
-    st.caption("IDF(t) = log10(N / DF(t)) where N = number of documents = 10.")
+    st.caption("IDF(t) = log10(N / DF(t)) where N = number of documents.")
     st.dataframe(df_idf_table, width="stretch", hide_index=True)
 
 

@@ -24,10 +24,31 @@ def natural_sort_key(path: Path) -> list:
     return natural_doc_id_key(path.name)
 
 
+def clean_token(token: str) -> str:
+    """Lowercase a token and remove punctuation from both ends.
+
+    "Care," -> "care". Returns "" when nothing is left.
+    """
+    lowered = token.lower()
+    return re.sub(r"^\W+|\W+$", "", lowered)
+
+
+def tokenize_text(text: str) -> list[str]:
+    """Split text on whitespace, lowercase it and clean every token."""
+    tokens = []
+
+    for raw_token in text.split():
+        token = clean_token(raw_token)
+        if token:
+            tokens.append(token)
+
+    return tokens
+
+
 def process_document(file_path: Path) -> list[dict[str, Any]]:
     """Return token records for one document, with positions starting at 1."""
     text = file_path.read_text(encoding="utf-8-sig")
-    tokens = text.split()
+    tokens = tokenize_text(text)
 
     records = []
     position = 1
@@ -35,7 +56,7 @@ def process_document(file_path: Path) -> list[dict[str, Any]]:
     for token in tokens:
         record = {
             "doc_id": file_path.stem,
-            "term": token.lower(),
+            "term": token,
             "position": position,
         }
         records.append(record)

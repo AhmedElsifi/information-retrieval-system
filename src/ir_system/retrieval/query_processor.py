@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import re
 
+from ..indexing.document_loader import tokenize_text
+
 
 def tokenize(text: str) -> list[str]:
-    tokens = []
-    for token in text.lower().split():
-        tokens.append(token)
-    return tokens
+    return tokenize_text(text)
 
 
 def _parse_clause(text: str) -> dict:
-    """Parse a clause — either a quoted phrase or a bag of words."""
+    """Parse a clause: either a quoted phrase or a bag of words."""
     stripped = text.strip()
     if stripped.startswith('"') and stripped.endswith('"') and len(stripped) >= 2:
         inner = stripped[1:-1].strip()
@@ -50,7 +49,11 @@ def _parse_boolean_and_not(text: str) -> dict:
 
 def _parse_boolean_and(text: str) -> dict:
     parts = re.split(r"\s+AND\s+", text, flags=re.IGNORECASE)
-    clauses = [_parse_clause(p) for p in parts if p.strip()]
+
+    clauses = []
+    for part in parts:
+        if part.strip():
+            clauses.append(_parse_clause(part))
 
     flat_terms = []
     for clause in clauses:
@@ -90,6 +93,10 @@ def _parse_free(text: str) -> dict:
 def process_query(query_text: str, mode: str = "auto") -> dict:
     """Parse a user query into a structured form.
 
+    mode can be "auto", "free", "phrase", "boolean_and" or "boolean_and_not".
+    In "auto" mode the operators AND / AND NOT must be written in capital
+    letters, so a normal word such as "and" is still searched as a term.
+
     Returns:
         - "mode": one of "phrase", "boolean_and", "boolean_and_not", "free"
         - "positive_clauses": list of {"terms": [...], "is_phrase": bool}
@@ -99,14 +106,14 @@ def process_query(query_text: str, mode: str = "auto") -> dict:
             "positive_terms" + "negative_terms" (boolean_and_not)
     """
     text = query_text.strip()
+    text = text.replace("\u201c", '"').replace("\u201d", '"')
 
     if mode == "auto":
-        upper = text.upper()
-        if " AND NOT " in upper:
+        if " AND NOT " in text:
             mode = "boolean_and_not"
-        elif " AND " in upper:
+        elif " AND " in text:
             mode = "boolean_and"
-        elif text.startswith('"') and text.endswith('"'):
+        elif text.startswith('"') and text.endswith('"') and len(text) >= 2:
             mode = "phrase"
         else:
             mode = "free"

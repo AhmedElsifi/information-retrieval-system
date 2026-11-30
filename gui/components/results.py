@@ -7,9 +7,12 @@ from src.ir_system.indexing.document_loader import natural_doc_id_key
 
 
 def render_results(detail: dict) -> None:
-    """Render every table/line that appears in the project reference."""
+    """Render every table and line of a query result."""
     if detail is None:
         return
+
+    if detail.get("warning"):
+        st.warning(detail["warning"])
 
     # --- Phrase match details (phrase mode only)
     if detail.get("phrase_details"):
@@ -47,15 +50,14 @@ def render_results(detail: dict) -> None:
     st.markdown(f"**Query vector length = {detail['query_vector_length']:.6f}**")
 
     if detail["query_terms"]:
-        vector_rows = [
-            {
+        vector_rows = []
+        for t in detail["query_terms"]:
+            vector_rows.append({
                 "Query term": t["term"],
                 "Weighted TF": round(t["weighted_tf"], 4),
                 "Query TF-IDF": round(t["tfidf"], 4),
                 "Normalized query weight": round(t["normalized_weight"], 4),
-            }
-            for t in detail["query_terms"]
-        ]
+            })
         st.dataframe(
             pd.DataFrame(vector_rows), width="stretch", hide_index=True
         )
@@ -64,10 +66,12 @@ def render_results(detail: dict) -> None:
 
     # --- Similarity table
     st.subheader("Matched documents and similarity")
-    sim_rows = [
-        {"Matched document": r["doc_id"], "Similarity": round(r["score"], 4)}
-        for r in detail["results"]
-    ]
+    sim_rows = []
+    for r in detail["results"]:
+        sim_rows.append({
+            "Matched document": r["doc_id"],
+            "Similarity": round(r["score"], 4),
+        })
     st.dataframe(pd.DataFrame(sim_rows), width="stretch", hide_index=True)
 
     # --- Ranking line
@@ -76,4 +80,4 @@ def render_results(detail: dict) -> None:
     # --- Optional: document contents
     with st.expander("Show document contents"):
         for r in detail["results"]:
-            st.markdown(f"**{r['doc_id']}** — `{r['text']}`")
+            st.markdown(f"**{r['doc_id']}**: `{r['text']}`")
