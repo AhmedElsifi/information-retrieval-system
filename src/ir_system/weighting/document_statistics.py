@@ -5,36 +5,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..indexing.document_loader import tokenize_text
-
-
-# ======================================================================
-# ACTIVE VERSION: N counts only documents that contain at least one term.
-# To count empty documents as well (they stay in N and get a zero column),
-# comment this function out and uncomment the alternative below.
-# Also swap get_document_ids in weighting/term_frequency.py.
-# ======================================================================
 def count_documents(dataset_path: Path) -> int:
     count = 0
     for file in dataset_path.glob("*.txt"):
         if file.is_file():
-            text = file.read_text(encoding="utf-8-sig")
-            if len(tokenize_text(text)) > 0:
-                count += 1
+            count += 1
     return count
-
-
-# ======================================================================
-# ALTERNATIVE VERSION (commented out): N counts every .txt file,
-# even an empty one.
-# ======================================================================
-# def count_documents(dataset_path: Path) -> int:
-#     count = 0
-#     for file in dataset_path.glob("*.txt"):
-#         if file.is_file():
-#             count += 1
-#     return count
-
 
 def calculate_df(positional_index: dict) -> dict[str, int]:
     df = {}

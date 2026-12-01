@@ -10,6 +10,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.ir_system.application_controller import IRSystem
+from gui.components.dataset_import import render_dataset_import
 from gui.components.search import mode_label, render_search_box
 from gui.components.results import render_results
 from gui.components.statistics import (
@@ -20,10 +21,14 @@ from gui.components.statistics import (
     render_tfidf_and_normalization,
 )
 
+DEFAULT_DATASET = PROJECT_ROOT / "dataset"
+
 
 @st.cache_resource(show_spinner="Building index...")
-def get_ir_system() -> IRSystem:
-    system = IRSystem(PROJECT_ROOT / "dataset")
+def get_ir_system(dataset_dir: str, load_id: int) -> IRSystem:
+    # load_id changes every time the user loads a dataset, so the index is
+    # rebuilt even when the folder path is the same.
+    system = IRSystem(Path(dataset_dir))
     system.initialize()
     return system
 
@@ -31,9 +36,22 @@ def get_ir_system() -> IRSystem:
 def main() -> None:
     st.set_page_config(page_title="Information Retrieval System", layout="wide")
     st.title("Information Retrieval System")
-    st.caption("Healthcare dataset")
 
-    system = get_ir_system()
+    render_dataset_import(DEFAULT_DATASET)
+    st.caption(f"Dataset: {st.session_state['dataset_label']}")
+
+    try:
+        system = get_ir_system(
+            st.session_state["dataset_dir"],
+            st.session_state["load_id"],
+        )
+    except Exception as error:
+        st.error(f"Could not build the index: {error}")
+        st.stop()
+
+    is_default = (
+        Path(st.session_state["dataset_dir"]).resolve() == DEFAULT_DATASET.resolve()
+    )
 
     (
         tab_search,
@@ -50,7 +68,8 @@ def main() -> None:
     ])
 
     with tab_search:
-        query, mode, submitted = render_search_box(show_assigned=True)
+        # The assigned queries only make sense for the assigned dataset.
+        query, mode, submitted = render_search_box(show_assigned=is_default)
 
         if submitted and query:
             with st.spinner("Searching..."):
